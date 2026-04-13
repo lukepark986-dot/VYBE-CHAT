@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VYBE CHAT</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, Arial, sans-serif; }
+
+    body {
+      margin: 0;
+      height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at top, #0b0b0f, #000);
+      color: white;
+    }
+
+    body::before {
+      content: "";
+      position: absolute;
+      width: 200%; height: 200%;
+      background: conic-gradient(#ff0055, #7c00ff, #00d4ff, #ff0055);
+      filter: blur(140px);
+      opacity: 0.12;
+      animation: spin 12s linear infinite;
+      z-index: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 12px;
+      text-align: center;
+      font-weight: 800;
+      letter-spacing: 3px;
+      background: rgba(255,255,255,0.05);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+
+    .stories {
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      overflow-x: auto;
+      background: rgba(255,255,255,0.03);
+    }
+
+    .story {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #00d4ff, #ff00aa);
+      border: 2px solid rgba(255,255,255,0.3);
+      cursor: pointer;
+      flex-shrink: 0;
+      font-weight: bold;
+    }
+
+    .chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .msg {
+      max-width: 78%;
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 16px;
+      background: rgba(255,255,255,0.07);
+      backdrop-filter: blur(10px);
+      position: relative;
+      animation: pop .15s ease;
+    }
+
+    .msg.me {
+      align-self: flex-end;
+      background: linear-gradient(135deg, #ff0055, #7a00ff);
+    }
+
+    @keyframes pop {
+      from { transform: scale(0.9); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #00d4ff, #ff00aa);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .content {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+    }
+
+    .name {
+      font-size: 10px;
+      opacity: 0.7;
+    }
+
+    img, video {
+      max-width: 220px;
+      border-radius: 10px;
+    }
+
+    .reactions {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+      font-size: 14px;
+      opacity: 0.9;
+    }
+
+    .reactBtn {
+      cursor: pointer;
+      user-select: none;
+      padding: 2px 6px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.08);
+    }
+
+    .inputBar {
+      display: flex;
+      gap: 8px;
+      padding: 10px;
+      background: rgba(255,255,255,0.05);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid rgba(255,255,255,0.1);
+    }
+
+    input {
+      flex: 1;
+      border: none;
+      outline: none;
+      padding: 10px;
+      border-radius: 20px;
+      background: rgba(255,255,255,0.08);
+      color: white;
+    }
+
+    button {
+      border: none;
+      padding: 10px 14px;
+      border-radius: 20px;
+      background: linear-gradient(135deg,#00d4ff,#ff00aa);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    input[type=file]{ display:none; }
+    .upload {
+      padding: 10px 12px;
+      border-radius: 20px;
+      background: rgba(255,255,255,0.1);
+      cursor: pointer;
+    }
+
+    .viewer {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.9);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+
+    .viewer img,.viewer video{
+      max-width: 90%; max-height: 80%; border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="app">
+  <header>⚡ VYBE CHAT ⚡</header>
+
+  <div class="stories" id="stories"></div>
+  <div class="chat" id="chat"></div>
+
+  <div class="inputBar">
+    <input id="input" placeholder="Message..." />
+    <label class="upload">📎<input type="file" id="file" accept="image/*,video/*" onchange="sendMedia(event)"></label>
+    <button onclick="sendText()">Send</button>
+  </div>
+</div>
+
+<div class="viewer" id="viewer" onclick="closeViewer()"></div>
+
+<script>
+// -------- USERNAME (NO GUEST) --------
+let user = localStorage.getItem("vybe_user");
+if(!user){
+  while(!user || user.trim().length < 2){
+    user = prompt("Choose a username:");
+  }
+  localStorage.setItem("vybe_user", user);
+}
+
+// -------- DATA --------
+let messages = JSON.parse(localStorage.getItem("vybe_msgs")||"[]");
+let stories = JSON.parse(localStorage.getItem("vybe_stories")||"[]");
+
+// -------- REAL TIME (MULTI TAB) --------
+const channel = new BroadcastChannel("vybe_chat");
+channel.onmessage = (e)=>{
+  if(e.data.type === "sync"){
+    messages = e.data.messages;
+    stories = e.data.stories;
+    render(); renderStories();
+  }
+};
+
+function broadcast(){
+  channel.postMessage({type:"sync", messages, stories});
+}
+
+// -------- AVATAR --------
+const av = n => n[0].toUpperCase();
+
+// -------- SAVE --------
+function save(){
+  localStorage.setItem("vybe_msgs", JSON.stringify(messages));
+  localStorage.setItem("vybe_stories", JSON.stringify(stories));
+  broadcast();
+}
+
+// -------- REACTIONS --------
+function react(i, emoji){
+  if(!messages[i].reactions) messages[i].reactions = {};
+  messages[i].reactions[emoji] = (messages[i].reactions[emoji]||0)+1;
+  save(); render();
+}
+
+// -------- RENDER CHAT --------
+function render(){
+  const chat = document.getElementById("chat");
+  chat.innerHTML = "";
+
+  messages.forEach((m,i)=>{
+    const wrap = document.createElement("div");
+    wrap.className = "msg " + (m.user===user?"me":"");
+
+    const avatar = document.createElement("div");
+    avatar.className="avatar";
+    avatar.innerText = av(m.user);
+
+    const content = document.createElement("div");
+    content.className="content";
+
+    const name = document.createElement("div");
+    name.className="name";
+    name.innerText=m.user;
+
+    content.appendChild(name);
+
+    if(m.type=="text"){
+      const t=document.createElement("div");
+      t.innerText=m.text;
+      content.appendChild(t);
+    }
+
+    if(m.type=="image"){
+      const img=document.createElement("img");
+      img.src=m.data;
+      content.appendChild(img);
+    }
+
+    if(m.type=="video"){
+      const vid=document.createElement("video");
+      vid.src=m.data;
+      vid.controls=true;
+      content.appendChild(vid);
+    }
+
+    // reactions UI
+    const r=document.createElement("div");
+    r.className="reactions";
+
+    ["🔥","😂","❤️","👍"].forEach(e=>{
+      const b=document.createElement("div");
+      b.className="reactBtn";
+      b.innerText=e + " " + (m.reactions?.[e]||"");
+      b.onclick=()=>react(i,e);
+      r.appendChild(b);
+    });
+
+    content.appendChild(r);
+
+    wrap.appendChild(avatar);
+    wrap.appendChild(content);
+
+    chat.appendChild(wrap);
+  });
+
+  chat.scrollTop=chat.scrollHeight;
+}
+
+// -------- STORIES --------
+function renderStories(){
+  const s=document.getElementById("stories");
+  s.innerHTML="";
+
+  stories.forEach((st,i)=>{
+    const d=document.createElement("div");
+    d.className="story";
+    d.innerText=av(st.user);
+    d.onclick=()=>openStory(i);
+    s.appendChild(d);
+  });
+}
+
+function openStory(i){
+  const v=document.getElementById("viewer");
+  v.innerHTML="";
+
+  const st=stories[i];
+
+  if(st.type=="image"){
+    const img=document.createElement("img"); img.src=st.data;
+    v.appendChild(img);
+  } else {
+    const vid=document.createElement("video"); vid.src=st.data;
+    vid.controls=true; vid.autoplay=true;
+    v.appendChild(vid);
+  }
+
+  v.style.display="flex";
+}
+
+function closeViewer(){document.getElementById("viewer").style.display="none";}
+
+// -------- SEND --------
+function sendText(){
+  const i=document.getElementById("input");
+  if(!i.value.trim()) return;
+
+  messages.push({user,type:"text",text:i.value,reactions:{}});
+  i.value="";
+  save(); render(); renderStories();
+}
+
+function sendMedia(e){
+  const f=e.target.files[0]; if(!f)return;
+  const r=new FileReader();
+
+  r.onload=()=>{
+    const type=f.type.startsWith("image")?"image":"video";
+
+    const input=document.getElementById("input").value.trim();
+
+    if(input.toLowerCase()==="story"){
+      stories.push({user,type,data:r.result});
+    } else {
+      messages.push({user,type,data:r.result,reactions:{}});
+    }
+
+    save(); render(); renderStories();
+  };
+
+  r.readAsDataURL(f);
+}
+
+render(); renderStories();
+</script>
+
+</body>
+</html>
